@@ -52,3 +52,19 @@ test("formatText and formatMarkdown handle missing or malformed server metadata 
   assert.match(formatText(missing, null), /MCP server/);
   assert.match(formatMarkdown(missing, null), /\*\*MCP server\*\*/);
 });
+
+test("formatText and formatMarkdown sanitize environment and non-numeric toolCount", () => {
+  const crafted = fakeResult(
+    { ready: 100 },
+    {
+      environment: { platform: "linux\u001b[2J", arch: "x64", node: "v20", cpus: 1 },
+      samples: [{ initMs: 1, toolsListMs: 1, readyMs: 2, shutdownMs: 1, forcedKill: false, memoryMb: 10, toolCount: "<img src=x>\u001b[31m", toolsListBytes: 100, approxTokens: 25, stdoutNoiseLines: 0 }],
+    },
+  );
+  const txt = formatText(crafted, null);
+  assert.doesNotMatch(txt, /\u001b\[/);
+  assert.match(txt, /tools: 0/);
+  const md = formatMarkdown(crafted, null);
+  assert.doesNotMatch(md, /<img/);
+  assert.match(md, /0 tools/);
+});

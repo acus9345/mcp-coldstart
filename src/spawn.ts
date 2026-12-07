@@ -41,7 +41,8 @@ const META_CHARS = /([()\][%!^"`<>&|;, *?:])/g;
 
 /** Escape a command (program path) for a cmd.exe command line. */
 export function escapeCommand(command: string): string {
-  return command.replace(META_CHARS, "^$1");
+  // "=" is a token delimiter in unquoted cmd command position (like space, "," and ";").
+  return command.replace(META_CHARS, "^$1").replace(/=/g, "^=");
 }
 
 /**

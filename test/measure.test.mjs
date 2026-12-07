@@ -117,3 +117,50 @@ test("StdioClient answers server-initiated ping and surfaces JSON-RPC errors", a
     await c.close();
   }
 });
+
+test("missing working directory raises ServerError explaining cwd, not command not found", async () => {
+  await assert.rejects(measureOnce({ command: node, args: [DEMO], cwd: path.join(path.dirname(DEMO), "nonexistent-cwd-xyz") }), (err) => {
+    assert.ok(err instanceof ServerError);
+    assert.match(err.message, /working directory does not exist/);
+    assert.doesNotMatch(err.message, /command not found/);
+    return true;
+  });
+});
+
+test("request after stdin is closed rejects immediately instead of hanging", async () => {
+  const c = new StdioClient({ command: node, args: [DEMO, "--ignore-eof"] });
+  try {
+    await c.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } });
+    c.child.stdin.end();
+    await assert.rejects(c.request("ping"), /server stdin is closed/);
+  } finally {
+    await c.close(100);
+  }
+});
+
+test("pagination loop (repeated nextCursor) and non-string serverInfo are handled cleanly", async () => {
+  const loopScript = [
+    'const { createInterface } = require("node:readline");',
+    'createInterface({ input: process.stdin }).on("line", (l) => {',
+    '  const m = JSON.parse(l);',
+    '  if (m.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 123, serverInfo: { name: 456, version: "1" } } }) + "\\n");',
+    '  if (m.method === "tools/list") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { tools: [], nextCursor: "same" } }) + "\\n");',
+    '});',
+  ].join(" ");
+  await assert.rejects(measureOnce({ command: node, args: ["-e", loopScript] }), (err) => {
+    assert.ok(err instanceof ServerError);
+    assert.match(err.message, /pagination looped/);
+    return true;
+  });
+
+  const weirdMetaScript = [
+    'const { createInterface } = require("node:readline");',
+    'createInterface({ input: process.stdin }).on("line", (l) => {',
+    '  const m = JSON.parse(l);',
+    '  if (m.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 123, serverInfo: { name: 456, version: "1.0" } } }) + "\\n");',
+    '  if (m.method === "tools/list") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { tools: [] } }) + "\\n");',
+    '});',
+  ].join(" ");
+  const { server } = await measureOnce({ command: node, args: ["-e", weirdMetaScript] });
+  assert.deepEqual(server, { version: "1.0" });
+});

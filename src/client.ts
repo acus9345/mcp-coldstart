@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { statSync } from "node:fs";
 import { killTree, killTreeSync, reapGroup } from "./kill.js";
 import { executableName, makeScrubber } from "./redact.js";
 import { planSpawn } from "./spawn.js";
@@ -102,6 +103,15 @@ export class StdioClient {
 
   constructor(opts: LaunchOptions) {
     this.scrub = makeScrubber(opts.command, opts.args ?? [], opts.showArgs);
+    if (opts.cwd !== undefined) {
+      let isDir = false;
+      try {
+        isDir = statSync(opts.cwd).isDirectory();
+      } catch {
+        isDir = false;
+      }
+      if (!isDir) throw new ServerError(`working directory does not exist (or is not a directory): "${opts.cwd}"`);
+    }
     const env = opts.env ?? process.env;
     // Never use a shell: see spawn.ts for how Windows .cmd shims are handled.
     const plan = planSpawn(opts.command, opts.args ?? [], { env, ...(opts.cwd ? { cwd: opts.cwd } : {}) });
@@ -218,6 +228,10 @@ export class StdioClient {
   /** Send a request; resolves with the result and the size of the response line in bytes. */
   requestSized<T = unknown>(method: string, params?: unknown): Promise<{ result: T; bytes: number }> {
     if (this.exited) return Promise.reject(this.exited);
+    const stdin = this.child.stdin;
+    if (!stdin || stdin.writableEnded || stdin.destroyed) {
+      return Promise.reject(this.error("server stdin is closed"));
+    }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as Pending["resolve"], reject, method });

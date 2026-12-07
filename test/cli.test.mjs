@@ -40,6 +40,10 @@ test("usage errors exit 2", async () => {
     ["compare", "only-one.json"],
     ["--gate", "", ...fast],
     ["--gate", " , ", ...fast],
+    ["-o", "--", node, DEMO, "--version"],
+    ["--runs", "--", node, DEMO],
+    ["--timeout", "3000000000", ...fast],
+    ["--shutdown-grace", "800000000", ...fast],
   ]) {
     const r = await cli(args);
     assert.equal(r.code, 2, `${args.join(" ")} -> ${r.code}\n${r.stderr}`);
@@ -175,4 +179,15 @@ test("unwritable --output path exits 2 cleanly without a stack trace", async () 
   assert.equal(r.code, 2);
   assert.match(r.stderr, /cannot write/);
   assert.doesNotMatch(r.stderr, /\n\s+at /);
+});
+
+test("compare rejects run-only flags instead of silently ignoring them", async () => {
+  const dir = tmp();
+  const good = join(dir, "good.json");
+  writeFileSync(good, JSON.stringify(fakeResult({ ready: 10 })));
+  for (const flag of [["-o", join(dir, "out.json")], ["--runs", "3"], ["--cwd", dir], ["--verbose"], ["--show-args"]]) {
+    const r = await cli(["compare", good, good, ...flag]);
+    assert.equal(r.code, 2, `${flag.join(" ")} -> ${r.code}\n${r.stderr}`);
+    assert.match(r.stderr, /compare does not accept/);
+  }
 });

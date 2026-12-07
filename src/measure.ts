@@ -47,19 +47,27 @@ export async function measureOnce(opts: MeasureOptions): Promise<{ sample: Sampl
         let bytes = 0;
         let toolCount = 0;
         let cursor: string | undefined;
-        for (let page = 0; page < 1000; page++) {
+        const seenCursors = new Set<string>();
+        let page = 0;
+        for (; page < 1000; page++) {
           const { result, bytes: b } = await client.requestSized<{ tools?: unknown[]; nextCursor?: string }>("tools/list", cursor ? { cursor } : {});
           if (!result || !Array.isArray(result.tools)) throw new ServerError("tools/list returned no tools array", client.stderr);
           bytes += b;
           toolCount += result.tools.length;
           if (!result.nextCursor) break;
+          if (typeof result.nextCursor !== "string") throw new ServerError("tools/list returned a non-string nextCursor", client.stderr);
+          if (result.nextCursor === cursor || seenCursors.has(result.nextCursor)) {
+            throw new ServerError("tools/list pagination looped (server repeated nextCursor)", client.stderr);
+          }
+          seenCursors.add(result.nextCursor);
           cursor = result.nextCursor;
         }
+        if (page === 1000) throw new ServerError("tools/list exceeded 1000 pages", client.stderr);
         const listAt = performance.now();
         const server: ServerMeta = {};
-        if (init?.serverInfo?.name) server.name = init.serverInfo.name;
-        if (init?.serverInfo?.version) server.version = init.serverInfo.version;
-        if (init?.protocolVersion) server.protocolVersion = init.protocolVersion;
+        if (typeof init?.serverInfo?.name === "string" && init.serverInfo.name) server.name = init.serverInfo.name;
+        if (typeof init?.serverInfo?.version === "string" && init.serverInfo.version) server.version = init.serverInfo.version;
+        if (typeof init?.protocolVersion === "string" && init.protocolVersion) server.protocolVersion = init.protocolVersion;
         return { initAt, listAt, bytes, toolCount, server };
       })(),
       timeout,

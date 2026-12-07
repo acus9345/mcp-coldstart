@@ -45,14 +45,19 @@ function pad(s: string, n: number, right = false): string {
   return right ? s.padStart(n) : s.padEnd(n);
 }
 
+function safeToolCount(r: Result): number {
+  const n = r.samples[0]?.toolCount;
+  return typeof n === "number" && Number.isFinite(n) ? n : 0;
+}
+
 /** Human-readable report for terminals. */
 export function formatText(result: Result, report: Report | null, opts: FormatOptions = {}): string {
   const p = painter(opts.color ?? false);
   const L: string[] = [];
-  const toolCount = result.samples[0]?.toolCount ?? 0;
+  const toolCount = safeToolCount(result);
   L.push(p("bold", `mcp-coldstart — ${serverLine(result)}`));
   L.push(p("gray", `command: ${clean(result.command.join(" "))}${result.argsRedacted ? " (arguments hidden; use --show-args to record them)" : ""}`));
-  L.push(p("gray", `runs: ${result.runs} (+${result.warmup} warmup) · tools: ${toolCount} · ${result.environment.platform}/${result.environment.arch} · Node ${result.environment.node}`));
+  L.push(p("gray", clean(`runs: ${result.runs} (+${result.warmup} warmup) · tools: ${toolCount} · ${result.environment.platform}/${result.environment.arch} · Node ${result.environment.node}`)));
   L.push("");
   const w = 30;
   L.push(p("bold", `${pad("metric", w)}${pad("p50", 11, true)}${pad("p95", 11, true)}${pad("min", 11, true)}${pad("max", 11, true)}`));
@@ -107,7 +112,7 @@ function md(s: string): string {
 /** Markdown report for PR comments / GitHub job summaries. */
 export function formatMarkdown(result: Result, report: Report | null): string {
   const L: string[] = ["## MCP server cold start", ""];
-  const toolCount = result.samples[0]?.toolCount ?? 0;
+  const toolCount = safeToolCount(result);
   if (report && (report.comparisons.length || report.budgets.length)) {
     L.push(report.failed ? "🔴 **Performance gate failed.**" : "🟢 **Performance gate passed.**", "");
     for (const r of report.reasons) L.push(`- ${md(r)}`);

@@ -89,6 +89,7 @@ const VALUE_FLAGS = new Set([
 ]);
 const BOOL_FLAGS = new Set(["--json", "--markdown", "--md", "--color", "--no-color", "--verbose", "--show-args", "-h", "--help", "-v", "--version"]);
 const CANON: Record<string, string> = { "-n": "--runs", "-o": "--output" };
+const RUN_ONLY_FLAGS = ["--runs", "--warmup", "--timeout", "--shutdown-grace", "--protocol-version", "--cwd", "--verbose", "--show-args", "--output"];
 
 function parse(argv: string[]): Parsed {
   const positionals: string[] = [];
@@ -106,7 +107,7 @@ function parse(argv: string[]): Parsed {
       const name = eq > 0 ? a.slice(0, eq) : a;
       if (VALUE_FLAGS.has(name)) {
         const v = eq > 0 ? a.slice(eq + 1) : argv[++i];
-        if (v === undefined) throw new UsageError(`${name} requires a value`);
+        if (v === undefined || (eq <= 0 && v === "--")) throw new UsageError(`${name} requires a value`);
         if (name === "--budget") budgets.push(v);
         else flags.set(CANON[name] ?? name, v);
       } else if (BOOL_FLAGS.has(name)) {
@@ -127,12 +128,17 @@ function str(p: Parsed, name: string): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
-function numFlag(p: Parsed, name: string, opts: { int?: boolean; min?: number } = {}): number | undefined {
+function numFlag(p: Parsed, name: string, opts: { int?: boolean; min?: number; max?: number } = {}): number | undefined {
   const raw = str(p, name);
   if (raw === undefined) return undefined;
   const n = Number(raw);
-  if (raw.trim() === "" || !Number.isFinite(n) || (opts.int && !Number.isInteger(n)) || n < (opts.min ?? -Infinity)) {
-    throw new UsageError(`${name} must be ${opts.int ? "an integer" : "a number"}${opts.min !== undefined ? ` >= ${opts.min}` : ""} (got "${raw}")`);
+  const bounds = opts.min !== undefined && opts.max !== undefined
+    ? ` between ${opts.min} and ${opts.max}`
+    : opts.min !== undefined ? ` >= ${opts.min}`
+    : opts.max !== undefined ? ` <= ${opts.max}`
+    : "";
+  if (raw.trim() === "" || !Number.isFinite(n) || (opts.int && !Number.isInteger(n)) || n < (opts.min ?? -Infinity) || n > (opts.max ?? Infinity)) {
+    throw new UsageError(`${name} must be ${opts.int ? "an integer" : "a number"}${bounds} (got "${raw}")`);
   }
   return n;
 }
@@ -224,6 +230,9 @@ export async function run(argv: string[], io: Io = { stdout: (s) => process.stdo
       if (rest.length !== 2) throw new UsageError("compare expects two result files: mcp-coldstart compare <base.json> <head.json>");
       if (p.command.length) throw new UsageError("compare does not launch a server; drop the -- <command>");
       if (str(p, "--baseline") !== undefined) throw new UsageError("compare takes the baseline as its first argument, not --baseline");
+      for (const f of RUN_ONLY_FLAGS) {
+        if (p.flags.has(f)) throw new UsageError(`compare does not accept ${f} (it compares saved files without launching a server)`);
+      }
       const fmt = outputFormat(p);
       const gates = gateOptions(p);
       const [base, head] = await Promise.all([loadResult(rest[0]!), loadResult(rest[1]!)]);
@@ -243,8 +252,8 @@ export async function run(argv: string[], io: Io = { stdout: (s) => process.stdo
     const cwd = nonEmptyStr(p, "--cwd");
     const runs = numFlag(p, "--runs", { int: true, min: 1 });
     const warmup = numFlag(p, "--warmup", { int: true, min: 0 });
-    const timeout = numFlag(p, "--timeout", { min: 1 });
-    const grace = numFlag(p, "--shutdown-grace", { min: 1 });
+    const timeout = numFlag(p, "--timeout", { min: 1, max: 2_147_483_647 });
+    const grace = numFlag(p, "--shutdown-grace", { min: 1, max: 715_827_882 });
 
     const base = baselinePath !== undefined ? await loadResult(baselinePath) : null;
     const [command, ...args] = p.command;

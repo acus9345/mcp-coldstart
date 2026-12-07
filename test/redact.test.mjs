@@ -132,7 +132,7 @@ test("leak regressions: nonexistent absolute path + secret URL, `cmd /c \"…\"`
     text: await cli(ok(["-o", base])),
     json: await cli(ok(["--json"])),
     md: await cli(ok(["--md"])),
-    baselineMd: await cli(ok(["--baseline", base, "--md"])),
+    baselineMd: await cli(ok(["--baseline", base, "--max-regression", "10000", "--md"])),
     compare: await cli(["compare", base, base]),
     missingAbs: await cli(["-n", "1", "--warmup", "0", "--", "/usr/local/bin/slack-mcp-nonexistent-xyz", hook]),
     missingAbsJson: await cli(["-n", "1", "--warmup", "0", "--json", "--", "/usr/local/bin/slack-mcp-nonexistent-xyz", hook]),

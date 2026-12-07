@@ -73,6 +73,7 @@ test("escapeArgument: exact output for common cases", () => {
   assert.equal(escapeArgument("!VAR!"), '^"^!VAR^!^"');
   assert.equal(escapeArgument("a&b", true), '^^^"a^^^&b^^^"');
   assert.equal(escapeCommand("C:\\Program Files\\nodejs\\npx.cmd"), "C^:\\Program^ Files\\nodejs\\npx.cmd");
+  assert.equal(escapeCommand("C:\\dir\\a=b.cmd"), "C^:\\dir\\a^=b.cmd");
 });
 
 test("escapeArgument: round-trips through cmd.exe + MSVCRT parsing (single and double escaping)", () => {
@@ -381,4 +382,13 @@ test("server script path with spaces is passed as one argument", async () => {
   const r = await cli(["-n", "1", "--warmup", "0", "--json", "--", process.execPath, script, "--name", "spaced"]);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).server.name, "spaced");
+});
+
+test("Windows: a .cmd shim whose path contains '=' runs cleanly through cmd.exe", { skip: isWin ? false : "needs cmd.exe (Windows only)" }, async () => {
+  const dir = tmp();
+  const shim = path.join(dir, "a=b.cmd");
+  writeFileSync(shim, `@"${process.execPath}" "${DEMO}" %*\r\n`);
+  const r = await cli(["-n", "1", "--warmup", "0", "--json", "--", shim, "--name", "eq-shim"], { cwd: dir });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).server.name, "eq-shim");
 });
